@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VulnPilot Report — {{ payload.meta.target }}</title>
+<style>
+  :root {
+    --bg:       #0d1117;
+    --surface:  #161b22;
+    --surface2: #21262d;
+    --border:   #30363d;
+    --text:     #c9d1d9;
+    --muted:    #8b949e;
+    --accent:   #58a6ff;
+    --critical: #f85149;
+    --high:     #d29922;
+    --medium:   #388bfd;
+    --low:      #3fb950;
+    --none:     #8b949e;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', system-ui, monospace; font-size: 14px; line-height: 1.6; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  .header {
+    background: linear-gradient(135deg, #0d1117 0%, #161b22 100%);
+    border-bottom: 1px solid var(--border);
+    padding: 24px 32px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+  }
+  .header h1 { font-size: 22px; color: var(--accent); letter-spacing: 2px; }
+  .header .target { font-size: 18px; color: var(--text); margin-top: 4px; }
+  .header .meta { font-size: 12px; color: var(--muted); text-align: right; line-height: 1.8; }
+
+  .container { max-width: 1100px; margin: 0 auto; padding: 24px 32px; }
+
+  .summary-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 12px;
+    margin-bottom: 32px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    text-align: center;
+  }
+  .card .count { font-size: 32px; font-weight: bold; line-height: 1; }
+  .card .label { font-size: 11px; color: var(--muted); margin-top: 4px; text-transform: uppercase; letter-spacing: 1px; }
+  .card.critical .count { color: var(--critical); }
+  .card.high     .count { color: var(--high); }
+  .card.medium   .count { color: var(--medium); }
+  .card.low      .count { color: var(--low); }
+  .card.info     .count { color: var(--accent); }
+
+  .section { margin-bottom: 32px; }
+  .section-title {
+    font-size: 13px;
+    font-weight: bold;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-bottom: 16px;
+  }
+
+  table { width: 100%; border-collapse: collapse; background: var(--surface); border-radius: 8px; overflow: hidden; }
+  th { background: var(--surface2); color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 1px; padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border); }
+  td { padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: var(--surface2); }
+
+  .service-block {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 16px;
+    overflow: hidden;
+  }
+  .service-header {
+    background: var(--surface2);
+    padding: 12px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid var(--border);
+  }
+  .service-header h3 { font-size: 14px; color: var(--text); font-family: monospace; }
+  .service-header .cve-badge {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .service-header .cve-badge.has-cves { border-color: var(--critical); color: var(--critical); }
+
+  .no-cves { padding: 16px; color: var(--muted); font-style: italic; font-size: 13px; }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: bold;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .badge.critical { background: rgba(248,81,73,0.15); color: var(--critical); border: 1px solid rgba(248,81,73,0.4); }
+  .badge.high     { background: rgba(210,153,34,0.15); color: var(--high);     border: 1px solid rgba(210,153,34,0.4); }
+  .badge.medium   { background: rgba(56,139,253,0.15); color: var(--medium);   border: 1px solid rgba(56,139,253,0.4); }
+  .badge.low      { background: rgba(63,185,80,0.15);  color: var(--low);      border: 1px solid rgba(63,185,80,0.4); }
+  .badge.unknown  { background: rgba(139,148,158,0.15); color: var(--none);    border: 1px solid rgba(139,148,158,0.4); }
+
+  .score { font-family: monospace; font-weight: bold; }
+  .score.critical { color: var(--critical); }
+  .score.high     { color: var(--high); }
+  .score.medium   { color: var(--medium); }
+  .score.low      { color: var(--low); }
+
+  .cve-id { font-family: monospace; font-size: 13px; white-space: nowrap; }
+  .desc { max-width: 420px; font-size: 13px; }
+  .refs { font-size: 12px; }
+
+  .recon-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .recon-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+  .recon-card h4 { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px; }
+  .recon-row { display: flex; padding: 4px 0; border-bottom: 1px solid var(--border); }
+  .recon-row:last-child { border-bottom: none; }
+  .recon-key { color: var(--muted); font-size: 12px; width: 110px; flex-shrink: 0; }
+  .recon-val { font-family: monospace; font-size: 12px; word-break: break-all; }
+
+  .footer {
+    border-top: 1px solid var(--border);
+    padding: 20px 32px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 12px;
+    margin-top: 32px;
+  }
+  .footer strong { color: var(--high); }
+
+  @media (max-width: 700px) {
+    .recon-grid { grid-template-columns: 1fr; }
+    .header { flex-direction: column; gap: 12px; }
+    .header .meta { text-align: left; }
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <div class="h1">&#9632; VULNPILOT</div>
+    <div class="target">{{ payload.meta.target }}</div>
+  </div>
+  <div class="meta">
+    Generated: {{ payload.meta.generated_at }}<br>
+    Scan type: {{ payload.meta.scan_type }}<br>
+    Ports: {{ payload.meta.ports_scanned }}<br>
+    v{{ payload.meta.version }}
+  </div>
+</div>
+
+<div class="container">
+
+  <!-- Summary Cards -->
+  <div class="summary-cards">
+    <div class="card info">
+      <div class="count">{{ payload.summary.total_open_ports }}</div>
+      <div class="label">Open Ports</div>
+    </div>
+    <div class="card info">
+      <div class="count">{{ payload.summary.total_cves_found }}</div>
+      <div class="label">Total CVEs</div>
+    </div>
+    <div class="card critical">
+      <div class="count">{{ payload.summary.critical_count }}</div>
+      <div class="label">Critical</div>
+    </div>
+    <div class="card high">
+      <div class="count">{{ payload.summary.high_count }}</div>
+      <div class="label">High</div>
+    </div>
+    <div class="card medium">
+      <div class="count">{{ payload.summary.medium_count }}</div>
+      <div class="label">Medium</div>
+    </div>
+    <div class="card low">
+      <div class="count">{{ payload.summary.low_count }}</div>
+      <div class="label">Low</div>
+    </div>
+    {% if payload.summary.highest_cvss %}
+    <div class="card critical">
+      <div class="count" style="font-size:24px">{{ payload.summary.highest_cvss }}</div>
+      <div class="label">Max CVSS</div>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Reconnaissance -->
+  <div class="section">
+    <div class="section-title">Reconnaissance</div>
+    <div class="recon-grid">
+      <div class="recon-card">
+        <h4>DNS Records</h4>
+        {% set dns = payload.recon.dns %}
+        {% if dns.a_records %}
+        <div class="recon-row"><span class="recon-key">A</span><span class="recon-val">{{ dns.a_records | join(', ') }}</span></div>
+        {% endif %}
+        {% if dns.aaaa_records %}
+        <div class="recon-row"><span class="recon-key">AAAA</span><span class="recon-val">{{ dns.aaaa_records | join(', ') }}</span></div>
+        {% endif %}
+        {% if dns.mx_records %}
+        <div class="recon-row"><span class="recon-key">MX</span><span class="recon-val">{% for mx in dns.mx_records %}{{ mx.exchange }}({{ mx.preference }}){% if not loop.last %}, {% endif %}{% endfor %}</span></div>
+        {% endif %}
+        {% if dns.ns_records %}
+        <div class="recon-row"><span class="recon-key">NS</span><span class="recon-val">{{ dns.ns_records | join(', ') }}</span></div>
+        {% endif %}
+        {% if dns.txt_records %}
+        <div class="recon-row"><span class="recon-key">TXT</span><span class="recon-val">{{ dns.txt_records | join(' | ') }}</span></div>
+        {% endif %}
+        {% if dns.ptr_record %}
+        <div class="recon-row"><span class="recon-key">PTR</span><span class="recon-val">{{ dns.ptr_record }}</span></div>
+        {% endif %}
+        {% if not dns.a_records and not dns.aaaa_records and not dns.ptr_record %}
+        <div style="color:var(--muted);font-size:13px">No DNS records found.</div>
+        {% endif %}
+      </div>
+
+      <div class="recon-card">
+        <h4>WHOIS</h4>
+        {% set w = payload.recon.whois %}
+        {% if w.domain_name %}<div class="recon-row"><span class="recon-key">Domain</span><span class="recon-val">{{ w.domain_name }}</span></div>{% endif %}
+        {% if w.registrar %}<div class="recon-row"><span class="recon-key">Registrar</span><span class="recon-val">{{ w.registrar }}</span></div>{% endif %}
+        {% if w.creation_date %}<div class="recon-row"><span class="recon-key">Created</span><span class="recon-val">{{ w.creation_date[:10] }}</span></div>{% endif %}
+        {% if w.expiration_date %}<div class="recon-row"><span class="recon-key">Expires</span><span class="recon-val">{{ w.expiration_date[:10] }}</span></div>{% endif %}
+        {% if w.name_servers %}<div class="recon-row"><span class="recon-key">Name servers</span><span class="recon-val">{{ w.name_servers[:2] | join(', ') }}</span></div>{% endif %}
+        {% if w.error %}<div style="color:var(--muted);font-size:13px">{{ w.error }}</div>{% endif %}
+        {% if not w.registrar and not w.error %}<div style="color:var(--muted);font-size:13px">No WHOIS data available.</div>{% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Open Services -->
+  <div class="section">
+    <div class="section-title">Open Services</div>
+    {% set services = payload.scan.services %}
+    {% if not services %}
+    <p style="color:var(--muted)">No open ports found. Host may be down or all ports filtered.</p>
+    {% else %}
+    <table>
+      <thead>
+        <tr>
+          <th>Port</th>
+          <th>Protocol</th>
+          <th>Service</th>
+          <th>Product</th>
+          <th>Version</th>
+          <th>CVEs</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for svc in services %}
+        <tr>
+          <td><code>{{ svc.port }}</code></td>
+          <td>{{ svc.protocol }}</td>
+          <td>{{ svc.service }}</td>
+          <td>{{ svc.product }}</td>
+          <td><code>{{ svc.version }}</code></td>
+          <td>
+            {% if svc.cves %}
+            <span class="badge critical">{{ svc.cves | length }}</span>
+            {% else %}
+            <span style="color:var(--muted)">—</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </div>
+
+  <!-- CVE Findings -->
+  <div class="section">
+    <div class="section-title">CVE Findings</div>
+    {% if not services %}
+    <p style="color:var(--muted)">No services to report.</p>
+    {% else %}
+    {% for svc in services %}
+    <div class="service-block">
+      <div class="service-header">
+        <h3>{{ svc.port }}/{{ svc.protocol }} &mdash; {{ svc.product }} {{ svc.version or svc.service }}</h3>
+        <span class="cve-badge {% if svc.cves %}has-cves{% endif %}">
+          {{ svc.cves | length }} CVE{% if svc.cves | length != 1 %}s{% endif %}
+        </span>
+      </div>
+      {% if svc.cves %}
+      <table>
+        <thead>
+          <tr>
+            <th>CVE ID</th>
+            <th>Severity</th>
+            <th>CVSS</th>
+            <th>Description</th>
+            <th>References</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for cve in svc.cves | sort(attribute='cvss_score', reverse=True) %}
+          {% set sev = cve.severity | lower %}
+          <tr>
+            <td class="cve-id">
+              {% if cve.references %}
+              <a href="{{ cve.references[0] }}" target="_blank" rel="noopener">{{ cve.cve_id }}</a>
+              {% else %}
+              {{ cve.cve_id }}
+              {% endif %}
+            </td>
+            <td><span class="badge {{ sev }}">{{ cve.severity }}</span></td>
+            <td><span class="score {{ sev }}">{{ cve.cvss_score or '—' }}</span></td>
+            <td class="desc">{{ cve.description }}</td>
+            <td class="refs">
+              {% for ref in cve.references %}
+              <a href="{{ ref }}" target="_blank" rel="noopener">link {{ loop.index }}</a>{% if not loop.last %}, {% endif %}
+              {% endfor %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="no-cves">No CVEs found for this service version.</div>
+      {% endif %}
+    </div>
+    {% endfor %}
+    {% endif %}
+  </div>
+
+</div>
+
+<div class="footer">
+  <strong>&#9888; DISCLAIMER</strong> &mdash;
+  This report was generated by VulnPilot for authorized security assessment only.
+  Unauthorized scanning is illegal and unethical. Use responsibly.
+</div>
+
+</body>
+</html>
